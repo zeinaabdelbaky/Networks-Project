@@ -2,6 +2,7 @@
 import logging, socket
 from aiohttp import web
 from protocols.ws import ws_handler
+from protocols.sse import send_http, sse_handler, ping_handler
 
 
 async def hello(request):
@@ -23,7 +24,8 @@ def lan_ip():
 def make_app():
     app = web.Application()
     app.add_routes([
-        web.get("/", hello), web.get("/ws", ws_handler)])
+        web.get("/", hello), web.get("/ws", ws_handler),
+        web.post("/api/send", send_http), web.get("/events", sse_handler), web.post("/api/ping", ping_handler)])
     return app
 
 
