@@ -1,6 +1,7 @@
 """Entry point (Student A): routes, LAN discovery, startup.   Run:  cd server && python app.py"""
 import logging, socket
 from aiohttp import web
+from protocols.ws import ws_handler
 
 
 async def hello(request):
@@ -22,7 +23,7 @@ def lan_ip():
 def make_app():
     app = web.Application()
     app.add_routes([
-        web.get("/", hello)])
+        web.get("/", hello), web.get("/ws", ws_handler)])
     return app
 
 
