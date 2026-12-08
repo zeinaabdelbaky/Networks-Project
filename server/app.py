@@ -1,12 +1,23 @@
 """Entry point (Student A): routes, LAN discovery, startup.   Run:  cd server && python app.py"""
 import logging, socket
+from pathlib import Path
 from aiohttp import web
+from state import metrics
+from accounts import register, login, rooms_get, rooms_post
 from protocols.ws import ws_handler
 from protocols.sse import send_http, sse_handler, ping_handler
 
+CLIENT = Path(__file__).parent.parent / "client"
 
-async def hello(request):
-    return web.Response(text="Chat server is running")
+
+def page(name):
+    async def h(request):
+        return web.FileResponse(CLIENT / name)
+    return h
+
+
+async def metrics_handler(request):
+    return web.json_response(metrics.snapshot())
 
 
 def lan_ip():
@@ -24,8 +35,12 @@ def lan_ip():
 def make_app():
     app = web.Application()
     app.add_routes([
-        web.get("/", hello), web.get("/ws", ws_handler),
-        web.post("/api/send", send_http), web.get("/events", sse_handler), web.post("/api/ping", ping_handler)])
+        web.get("/", page("index.html")), web.get("/dashboard", page("dashboard.html")),
+        web.post("/api/register", register), web.post("/api/login", login),
+        web.get("/api/rooms", rooms_get), web.post("/api/rooms", rooms_post),
+        web.get("/ws", ws_handler),
+        web.post("/api/send", send_http), web.get("/events", sse_handler), web.post("/api/ping", ping_handler),
+        web.get("/metrics", metrics_handler)])
     return app
 
 
