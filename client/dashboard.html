@@ -1,0 +1,20 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Server metrics</title>
+<body style="font:16px system-ui;margin:20px"><h2>Live server metrics</h2>
+<table id="t" border="1" cellpadding="6" style="border-collapse:collapse"></table>
+<script>
+// Polls /metrics every second; byte rates are computed from the delta between polls.
+let prev=null;
+async function tick(){
+  const m=await (await fetch('/metrics')).json(), now=Date.now();
+  const dt=prev?(now-prev.t)/1000:1;
+  const rate=prev?{in:(m.bytes_in-prev.m.bytes_in)/dt,out:(m.bytes_out-prev.m.bytes_out)/dt}:{in:0,out:0};
+  prev={m,t:now};
+  const rows={'Active connections (total)':m.active_total,'  WebSocket':m.active_connections.ws,'  SSE':m.active_connections.sse,
+   'Messages total':m.messages_total,'Msgs/sec (10 s avg)':m.msgs_per_sec_10s,'Duplicates rejected':m.duplicates_rejected,
+   'Bytes in/s':rate.in.toFixed(0),'Bytes out/s':rate.out.toFixed(0),'Total bytes in':m.bytes_in,'Total bytes out':m.bytes_out,
+   'Server processing p50 / p95 (ms)':m.server_proc_ms_p50+' / '+m.server_proc_ms_p95,'Uptime (s)':m.uptime_s};
+  document.getElementById('t').innerHTML=Object.entries(rows).map(([k,v])=>`<tr><td>${k}</td><td><b>${v}</b></td></tr>`).join('');
+}
+setInterval(tick,1000);tick();
+</script></body>
