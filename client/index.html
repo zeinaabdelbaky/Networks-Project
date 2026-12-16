@@ -63,4 +63,69 @@ function enterApp(){
   connect();
 }
 function logout(){try{sessionStorage.removeItem('chat')}catch(e){}location.reload()}
+const setStatus=on=>$('dot').style.background=on?'#0a0':'#c00';
+const retry=()=>{clearTimeout(S.timer);S.timer=setTimeout(connect,1500)};
+// Phones freeze background tabs, so the socket can die without any event firing.
+// React to the browser's own network/visibility signals so the dot never stays falsely green.
+window.addEventListener('offline',()=>setStatus(false));
+window.addEventListener('online',()=>{if(S.token)connect()});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&S.token)connect()});
+
+function connect(){
+  if(S.conn)S.conn.close();
+  const q=`token=${S.token}&last_id=${S.lastId}`;   // last_id => server sends only what we missed
+  if(S.transport==='ws'){
+    const ws=new WebSocket(`${location.protocol==='https:'?'wss':'ws'}://${location.host}/ws?${q}`);
+    S.conn={close(){ws.onclose=null;ws.close()},send(o){if(ws.readyState===1)ws.send(JSON.stringify(o))}};
+    ws.onopen=()=>{setStatus(true);flush()};
+    ws.onmessage=e=>onEvent(JSON.parse(e.data));
+    ws.onclose=()=>{setStatus(false);retry()};
+  }else{
+    clearInterval(S.ping);
+    const es=new EventSource('/events?'+q);
+    S.conn={close(){es.close();clearInterval(S.ping)},send(o){postSend(o)}};
+    // an SSE stream cannot tell the server a phone vanished, so we prove liveness every 3 s
+    es.onopen=()=>{setStatus(true);flush();clearInterval(S.ping);S.ping=setInterval(()=>api('/api/ping',{}).catch(()=>{}),3000)};
+    es.onmessage=e=>onEvent(JSON.parse(e.data));
+    es.onerror=()=>{es.close();clearInterval(S.ping);setStatus(false);retry()};
+  }
+}
+async function postSend(o){try{await api('/api/send',o)}catch(e){/* stays in outbox, resent on reconnect */}}
+// Resend everything not yet confirmed. Safe: server dedupes on (sender,cid).
+function flush(){S.outbox.forEach(o=>S.conn.send(o))}
+
+function onEvent(ev){
+  if(ev.type==='room'){S.rooms[ev.id]=ev;if(!S.cur)S.cur=ev.id;renderRooms();}
+  else if(ev.type==='msg'){
+    if(S.msgs[ev.id])return;                         // client-side dedupe by server id
+    S.msgs[ev.id]=ev;S.lastId=Math.max(S.lastId,ev.id);
+    const i=S.outbox.findIndex(o=>o.cid===ev.cid&&ev.from===S.user);
+    if(i>=0){$('rtt').textContent=(Date.now()-S.outbox[i].t)+' ms';S.outbox.splice(i,1);}
+    render();
+  }else if(ev.type==='error'){S.outbox=S.outbox.filter(o=>o.cid!==ev.cid)}
+  // 'ack' is informational: the echoed 'msg' is the definitive confirmation
+}
+const label=r=>r.kind==='dm'?(r.members.find(m=>m!==S.user)||r.name):r.name;
+function renderRooms(){
+  const s=$('rooms');s.innerHTML='';
+  Object.values(S.rooms).forEach(r=>{const o=document.createElement('option');
+    o.value=r.id;o.textContent=(r.kind==='dm'?'👤 ':'👥 ')+label(r);s.appendChild(o)});
+  s.value=S.cur;render();
+}
+$('rooms').onchange=e=>{S.cur=+e.target.value;render()};
+function render(){
+  const log=$('log');log.innerHTML='';
+  if(!S.cur){log.textContent='No chats yet. Tap +DM to start a chat.';return}
+  const items=Object.values(S.msgs).filter(m=>m.room===S.cur).sort((a,b)=>a.id-b.id);
+  S.outbox.filter(o=>o.room===S.cur).forEach(o=>items.push({from:S.user,text:o.text,pending:true}));
+  items.forEach(m=>{
+    const d=document.createElement('div');
+    d.className='m'+(m.from===S.user?' me':'')+(m.pending?' pending':'');
+    const s=document.createElement('small');
+    s.textContent=m.from+(m.ts?' · '+new Date(m.ts*1000).toLocaleTimeString():' · sending…');
+    const t=document.createElement('div');t.textContent=m.text;   // textContent => no XSS
+    d.append(s,t);log.appendChild(d);
+  });
+  log.scrollTop=log.scrollHeight;
+}
 </script></body></html>
