@@ -1,0 +1,11 @@
+label,mode,clients,rounds,loss_pct,oneway_mean_ms,oneway_p50_ms,oneway_p95_ms
+exp1-protocol,ws,20,10,0.00,27.4,28.7,41.2
+exp1-protocol,sse,20,10,0.00,49.3,40.5,166.0
+exp2-scalability,ws,2,5,0.00,1.6,1.7,1.9
+exp2-scalability,ws,5,5,0.00,3.7,4.2,5.1
+exp2-scalability,ws,10,5,0.00,11.2,12.2,20.1
+exp2-scalability,ws,25,5,0.00,75.7,40.0,263.9
+exp2-scalability,ws,50,5,0.00,185.8,154.6,445.8
+exp2-scalability,ws,100,5,0.00,633.1,628.5,922.9
+exp2-scalability,ws,200,5,39.98,3745.8,4008.6,5636.0
+exp2-scalability,ws,200,5,0.00,5139.1,5272.2,8605.8

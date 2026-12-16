@@ -92,7 +92,10 @@ async def main(a):
             await asyncio.gather(*(snd({"type": "send", "room": room, "cid": uuid.uuid4().hex,
                                         "text": str(time.time())}) for snd in senders))
             await asyncio.sleep(a.interval)
-        await asyncio.sleep(2)                       # drain
+        for _ in range(600):                         # drain: wait for all deliveries, at most 60 s
+            if len(oneway) + len(rtt) >= a.rounds * a.n * a.n:
+                break
+            await asyncio.sleep(0.1)
         for r in readers + pingers:
             r.cancel()
         expected = a.rounds * a.n * a.n              # every msg goes to every member incl. sender
