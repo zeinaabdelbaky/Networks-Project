@@ -4,12 +4,12 @@ from aiohttp import web
 from state import db
 from hub import hub
 
-
+# Turn a password into a hash; the salt makes equal passwords look different
 def pbkdf2(pw, salt):
     """PBKDF2-HMAC-SHA256, 100k iterations: slow on purpose so brute force is expensive."""
     return hashlib.pbkdf2_hmac("sha256", pw.encode(), salt, 100_000).hex()
 
-
+# Check who is making the request, using their token.
 def auth(request):
     """Token from 'Authorization: Bearer ...' or ?token= (browsers cannot set headers on
     WebSocket/EventSource). Raises 401 for unknown tokens."""
@@ -20,11 +20,13 @@ def auth(request):
         raise web.HTTPUnauthorized()
     return user
 
-
+# Send an error reply with an HTTP status code.
 def err(msg, status=400):
     return web.json_response({"error": msg}, status=status)
 
 
+# Create an account: validate, salt, hash, store, then log the user in.
+# Status 409 means the username is taken.
 async def register(request):
     d = await request.json()
     u, p = str(d.get("username", "")).strip().lower(), str(d.get("password", ""))
@@ -37,6 +39,8 @@ async def register(request):
     return web.json_response({"token": db.new_session(uid), "username": u})
 
 
+# Hash the typed password with the stored salt and compare.
+# Status 401 means wrong username or password.
 async def login(request):
     d = await request.json()
     u, p = str(d.get("username", "")).strip().lower(), str(d.get("password", ""))
@@ -49,10 +53,11 @@ async def login(request):
     return web.json_response({"token": db.new_session(row["id"]), "username": u})
 
 
+# List my chats.
 async def rooms_get(request):
     return web.json_response(db.rooms_for(auth(request)["id"]))
 
-
+# Create a DM or groups then tell online members so it appears live.
 async def rooms_post(request):
     user = auth(request)
     d = await request.json()
