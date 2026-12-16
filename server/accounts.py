@@ -2,6 +2,7 @@
 import asyncio, hashlib, hmac, os
 from aiohttp import web
 from state import db
+from hub import hub
 
 
 def pbkdf2(pw, salt):
@@ -46,3 +47,21 @@ async def login(request):
     if not hmac.compare_digest(h, row["pw_hash"]):    # constant-time compare
         return err("bad credentials", 401)
     return web.json_response({"token": db.new_session(row["id"]), "username": u})
+
+
+async def rooms_get(request):
+    return web.json_response(db.rooms_for(auth(request)["id"]))
+
+
+async def rooms_post(request):
+    user = auth(request)
+    d = await request.json()
+    if d.get("kind") == "dm":
+        room = db.get_or_create_dm(user["id"], user["username"], str(d.get("with", "")).lower())
+    else:
+        room = db.create_group(user["id"], str(d.get("name", "")).strip()[:30],
+                               [str(x).lower() for x in d.get("members", [])])
+    if not room:
+        return err("could not create room")
+    await hub.push(db.member_ids(room["id"]), {"type": "room", **room})   # their room list updates live
+    return web.json_response(room)
