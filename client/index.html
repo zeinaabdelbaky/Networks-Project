@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LAN Chat</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font:16px system-ui,sans-serif;height:100dvh;display:flex;background:#eef1f5}
+#login{margin:auto;padding:24px;background:#fff;border-radius:12px;display:flex;flex-direction:column;gap:10px;width:min(90vw,320px);box-shadow:0 2px 12px #0002}
+#login input,#login select,#login button{padding:10px;font-size:16px}
+#app{display:none;flex-direction:column;width:100%;height:100%}
+header{display:flex;gap:6px;align-items:center;padding:8px;background:#fff;border-bottom:1px solid #ddd}
+header select{flex:1;min-width:0;padding:6px}
+#dot{width:12px;height:12px;border-radius:50%;background:#c00;flex:none}
+#log{flex:1;overflow-y:auto;padding:10px;display:flex;flex-direction:column;gap:6px}
+.m{max-width:80%;padding:6px 10px;border-radius:12px;background:#fff;align-self:flex-start;word-break:break-word}
+.m.me{background:#cdeac0;align-self:flex-end}.m.pending{opacity:.5}
+.m small{display:block;color:#666;font-size:11px}
+#f{display:flex;gap:6px;padding:8px;background:#fff}#txt{flex:1;padding:10px;font-size:16px;resize:none;max-height:120px;font-family:inherit}
+.m>div{white-space:pre-wrap}
+</style></head><body>
+<div id="login">
+  <h3>LAN Chat</h3>
+  <input id="u" placeholder="username" autocapitalize="none">
+  <input id="p" type="password" placeholder="password">
+  <select id="tr"><option value="ws">Protocol A: WebSocket + JSON</option><option value="sse">Protocol B: HTTP + SSE</option></select>
+  <button onclick="auth('login')">Log in</button>
+  <button onclick="auth('register')">Register</button>
+</div>
+<div id="app">
+  <header>
+    <span id="dot"></span><select id="rooms"></select>
+    <button id="dm">+DM</button><button id="grp">+Group</button><button onclick="logout()">Log out</button>
+    <small><span id="tlabel"></span> <span id="rtt"></span></small>
+  </header>
+  <div id="log"></div>
+  <form id="f"><textarea id="txt" rows="1" placeholder="Message"></textarea><button>Send</button></form>
+</div>
+<script>
+const $=id=>document.getElementById(id);
+// State: outbox = messages sent but not yet confirmed by the server (resent after reconnect).
+const S={token:'',user:'',transport:'ws',rooms:{},msgs:{},cur:null,lastId:0,outbox:[],conn:null,timer:null};
+// randomUUID() is unavailable on http:// (insecure context), so build our own unique id
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,10);
+
+async function api(path,body){
+  const r=await fetch(path,{method:body?'POST':'GET',
+    headers:{'Content-Type':'application/json',Authorization:'Bearer '+S.token},
+    body:body&&JSON.stringify(body)});
+  return {ok:r.ok,data:await r.json().catch(()=>({}))};
+}
+async function auth(kind){
+  S.transport=$('tr').value;
+  const r=await api('/api/'+kind,{username:$('u').value,password:$('p').value});
+  if(!r.ok) return alert(r.data.error||'failed');
+  S.token=r.data.token;S.user=r.data.username;
+  try{sessionStorage.setItem('chat',JSON.stringify({t:S.token,u:S.user,tr:S.transport}))}catch(e){}
+  enterApp();
+}
+function enterApp(){
+  $('login').style.display='none';$('app').style.display='flex';
+  $('tlabel').textContent=S.transport.toUpperCase();
+  connect();
+}
+function logout(){try{sessionStorage.removeItem('chat')}catch(e){}location.reload()}
+</script></body></html>
