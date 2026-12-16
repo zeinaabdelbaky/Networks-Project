@@ -2,7 +2,7 @@
 
 A real-time chat. One laptop runs the server; each team member's phone is a client using a mobile web page served by the laptop. Two application-layer protocols are implemented (WebSocket+JSON and HTTP POST+SSE), plus user accounts with persistent history and group chat.
 
-Team: _name A, B, C, D_ · Python 3.10+ · aiohttp · SQLite
+Team: _name Dana, Zeina, Rawan, Mariam_ · Python 3.10+ · aiohttp · SQLite
 
 ## 1. How to run
 ```
@@ -114,7 +114,7 @@ Plain HTTP/REST is also used for the web page, `/api/register`, `/api/login` and
 - A closed socket is handled in `try/finally` and `Hub.push()` drops failed or stuck connections, so other clients are never disturbed.
 
 ## 8. Performance evaluation
-_Setup (fill in): laptop model, hotspot, phone models, message size (~18 bytes), 10+ messages per run._
+**Setup:** server and load test run on the same laptop (HP, Intel Core i7-8550U, 12 GB RAM, HDD, Windows 64-bit), so sender and receiver share one clock and latency is exact. Message size ~18 bytes (a timestamp string). Exp 1: 20 clients x 10 rounds = 200 messages per protocol. Exp 2: 5 rounds per client count. Exp 3 is measured on phones over a phone hotspot (iPhone 17) by C.
 
 | Exp | Metric | Method |
 |---|---|---|
@@ -127,8 +127,11 @@ _Setup (fill in): laptop model, hotspot, phone models, message size (~18 bytes),
 | WS | 20 | | | |
 | SSE | 20 | | | |
 
-- **Explanation (TODO):** why WS is faster (no per-message HTTP headers or new request); why latency grows with N (each message is delivered N times, so N² deliveries per round); what dominates (event loop, JSON encoding, SQLite commit); why distance raises latency (retransmissions at weak signal).
-
+- **Explanation:**
+  - WS is faster because each message is one small frame (2-14 byte header) on an open connection; SSE+POST sends a full HTTP request with headers for every message.
+  - Latency grows with N because each message is delivered to N clients, so one round of N senders causes N x N deliveries.
+  - The time is spent in the single event loop, JSON encoding and the SQLite commit per message.
+  - Exp 1-2 run on localhost, so they exclude Wi-Fi effects. Exp 3 covers distance: a weak signal causes retransmissions, which raise latency.
 ## 9. Limitations and future work
 - No TLS or end-to-end encryption; token in the URL; single server process; unpaginated history.
 
