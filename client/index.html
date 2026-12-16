@@ -4,6 +4,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>LAN Chat</title>
 <style>
+  /* Styling  */
 *{box-sizing:border-box}
 body{margin:0;font:16px system-ui,sans-serif;height:100dvh;display:flex;background:#eef1f5}
 #login{margin:auto;padding:24px;background:#fff;border-radius:12px;display:flex;flex-direction:column;gap:10px;width:min(90vw,320px);box-shadow:0 2px 12px #0002}
@@ -19,6 +20,7 @@ header select{flex:1;min-width:0;padding:6px}
 #f{display:flex;gap:6px;padding:8px;background:#fff}#txt{flex:1;padding:10px;font-size:16px;resize:none;max-height:120px;font-family:inherit}
 .m>div{white-space:pre-wrap}
 </style></head><body>
+  <!-- Login screen -->
 <div id="login">
   <h3>LAN Chat</h3>
   <input id="u" placeholder="username" autocapitalize="none">
@@ -27,6 +29,7 @@ header select{flex:1;min-width:0;padding:6px}
   <button onclick="auth('login')">Log in</button>
   <button onclick="auth('register')">Register</button>
 </div>
+  <!-- Chat screen -->
 <div id="app">
   <header>
     <span id="dot"></span><select id="rooms"></select>
@@ -38,11 +41,13 @@ header select{flex:1;min-width:0;padding:6px}
 </div>
 <script>
 const $=id=>document.getElementById(id);
+  //client state
 // State: outbox = messages sent but not yet confirmed by the server (resent after reconnect).
 const S={token:'',user:'',transport:'ws',rooms:{},msgs:{},cur:null,lastId:0,outbox:[],conn:null,timer:null};
 // randomUUID() is unavailable on http:// (insecure context), so build our own unique id
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,10);
 
+  //server requests and login
 async function api(path,body){
   const r=await fetch(path,{method:body?'POST':'GET',
     headers:{'Content-Type':'application/json',Authorization:'Bearer '+S.token},
@@ -63,7 +68,8 @@ function enterApp(){
   connect();
 }
 function logout(){try{sessionStorage.removeItem('chat')}catch(e){}location.reload()}
-const setStatus=on=>$('dot').style.background=on?'#0a0':'#c00';
+//connection status and reconnect
+  const setStatus=on=>$('dot').style.background=on?'#0a0':'#c00';
 const retry=()=>{clearTimeout(S.timer);S.timer=setTimeout(connect,1500)};
 // Phones freeze background tabs, so the socket can die without any event firing.
 // React to the browser's own network/visibility signals so the dot never stays falsely green.
@@ -71,6 +77,8 @@ window.addEventListener('offline',()=>setStatus(false));
 window.addEventListener('online',()=>{if(S.token)connect()});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&S.token)connect()});
 
+
+  //open connection
 function connect(){
   if(S.conn)S.conn.close();
   const q=`token=${S.token}&last_id=${S.lastId}`;   // last_id => server sends only what we missed
@@ -90,10 +98,12 @@ function connect(){
     es.onerror=()=>{es.close();clearInterval(S.ping);setStatus(false);retry()};
   }
 }
+  //sending and resending
 async function postSend(o){try{await api('/api/send',o)}catch(e){/* stays in outbox, resent on reconnect */}}
 // Resend everything not yet confirmed. Safe: server dedupes on (sender,cid).
 function flush(){S.outbox.forEach(o=>S.conn.send(o))}
 
+  //handle events from server
 function onEvent(ev){
   if(ev.type==='room'){S.rooms[ev.id]=ev;if(!S.cur)S.cur=ev.id;renderRooms();}
   else if(ev.type==='msg'){
