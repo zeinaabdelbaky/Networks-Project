@@ -128,4 +128,19 @@ function render(){
   });
   log.scrollTop=log.scrollHeight;
 }
+$('f').onsubmit=e=>{
+  e.preventDefault();const t=$('txt').value;if(!t.trim()||!S.cur)return;   // sent exactly as typed (no trimming)
+  const o={type:'send',room:S.cur,cid:uid(),text:t,t:Date.now()};
+  S.outbox.push(o);S.conn.send(o);$('txt').value='';render();
+};
+// Desktop: Enter sends, Shift+Enter = new line. Phones: Enter = new line, use the Send button.
+$('txt').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!matchMedia('(pointer:coarse)').matches){
+  e.preventDefault();$('f').dispatchEvent(new Event('submit',{cancelable:true}))}});
+$('dm').onclick=async()=>{const w=prompt('Username to chat with?');if(!w)return;
+  const r=await api('/api/rooms',{kind:'dm',with:w});
+  if(r.ok){S.cur=r.data.id;renderRooms()}else alert(r.data.error)};
+$('grp').onclick=async()=>{const n=prompt('Group name?');if(!n)return;
+  const m=prompt('Members (comma separated usernames)?')||'';
+  const r=await api('/api/rooms',{kind:'group',name:n,members:m.split(',').map(x=>x.trim()).filter(Boolean)});
+  if(r.ok){S.cur=r.data.id;renderRooms()}else alert(r.data.error)};
 </script></body></html>
