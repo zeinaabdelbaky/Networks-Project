@@ -1,0 +1,48 @@
+"""Accounts, authentication and rooms (Student B): the plain-HTTP/REST endpoints."""
+import asyncio, hashlib, hmac, os
+from aiohttp import web
+from state import db
+
+
+def pbkdf2(pw, salt):
+    """PBKDF2-HMAC-SHA256, 100k iterations: slow on purpose so brute force is expensive."""
+    return hashlib.pbkdf2_hmac("sha256", pw.encode(), salt, 100_000).hex()
+
+
+def auth(request):
+    """Token from 'Authorization: Bearer ...' or ?token= (browsers cannot set headers on
+    WebSocket/EventSource). Raises 401 for unknown tokens."""
+    h = request.headers.get("Authorization", "")
+    token = h[7:] if h.startswith("Bearer ") else request.query.get("token", "")
+    user = db.user_by_token(token)
+    if not user:
+        raise web.HTTPUnauthorized()
+    return user
+
+
+def err(msg, status=400):
+    return web.json_response({"error": msg}, status=status)
+
+
+async def register(request):
+    d = await request.json()
+    u, p = str(d.get("username", "")).strip().lower(), str(d.get("password", ""))
+    if not (3 <= len(u) <= 20 and u.isalnum() and len(p) >= 4):
+        return err("invalid username/password")
+    salt = os.urandom(16)
+    uid = db.create_user(u, salt.hex(), await asyncio.to_thread(pbkdf2, p, salt))   # hash off the event loop
+    if uid is None:
+        return err("username taken", 409)
+    return web.json_response({"token": db.new_session(uid), "username": u})
+
+
+async def login(request):
+    d = await request.json()
+    u, p = str(d.get("username", "")).strip().lower(), str(d.get("password", ""))
+    row = db.get_user(u)
+    if not row:
+        return err("bad credentials", 401)
+    h = await asyncio.to_thread(pbkdf2, p, bytes.fromhex(row["salt"]))
+    if not hmac.compare_digest(h, row["pw_hash"]):    # constant-time compare
+        return err("bad credentials", 401)
+    return web.json_response({"token": db.new_session(row["id"]), "username": u})
