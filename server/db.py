@@ -58,3 +58,70 @@ class DB:
         r = self.c.execute("SELECT u.id,u.username FROM sessions s JOIN users u ON u.id=s.user_id "
                            "WHERE s.token=?", (token,)).fetchone()
         return dict(r) if r else None
+
+    # ---- rooms ----
+    def _room(self, rid):
+        r = self.c.execute("SELECT id,name,kind FROM rooms WHERE id=?", (rid,)).fetchone()
+        mem = [x["username"] for x in self.c.execute(
+            "SELECT u.username FROM members m JOIN users u ON u.id=m.user_id WHERE m.room_id=?", (rid,))]
+        return {"id": r["id"], "name": r["name"], "kind": r["kind"], "members": mem}
+
+    def rooms_for(self, uid):
+        ids = [r["room_id"] for r in self.c.execute("SELECT room_id FROM members WHERE user_id=?", (uid,))]
+        return [self._room(i) for i in ids]
+
+    def member_ids(self, rid):
+        return [r["user_id"] for r in self.c.execute("SELECT user_id FROM members WHERE room_id=?", (rid,))]
+
+    def is_member(self, uid, rid):
+        return self.c.execute("SELECT 1 FROM members WHERE room_id=? AND user_id=?", (rid, uid)).fetchone() is not None
+
+    def get_or_create_dm(self, uid, uname, other):
+        """A DM is just a room of kind 'dm' with exactly two members."""
+        o = self.get_user(other)
+        if not o or o["id"] == uid:
+            return None
+        name = "dm:" + "|".join(sorted([uname, o["username"]]))   # sorted => same name for both sides
+        row = self.c.execute("SELECT id FROM rooms WHERE name=? AND kind='dm'", (name,)).fetchone()
+        if row:
+            return self._room(row["id"])
+        rid = self.c.execute("INSERT INTO rooms(name,kind) VALUES(?, 'dm')", (name,)).lastrowid
+        self.c.executemany("INSERT INTO members VALUES(?,?)", [(rid, uid), (rid, o["id"])])
+        self.c.commit()
+        return self._room(rid)
+
+    def create_group(self, uid, name, usernames):
+        ids = {uid}
+        for u in usernames:
+            r = self.get_user(u)
+            if not r:
+                return None
+            ids.add(r["id"])
+        if not name or len(ids) < 2:
+            return None
+        rid = self.c.execute("INSERT INTO rooms(name,kind) VALUES(?, 'group')", (name,)).lastrowid
+        self.c.executemany("INSERT INTO members VALUES(?,?)", [(rid, i) for i in ids])
+        self.c.commit()
+        return self._room(rid)
+
+    # ---- messages ----
+    def add_message(self, uid, rid, cid, text):
+        """Returns (id, ts, is_new). A retry with the same cid returns the original row."""
+        ts = time.time()
+        try:
+            cur = self.c.execute("INSERT INTO messages(room_id,sender_id,cid,body,ts) VALUES(?,?,?,?,?)",
+                                 (rid, uid, cid, text, ts))
+            self.c.commit()
+            return cur.lastrowid, ts, True
+        except sqlite3.IntegrityError:
+            r = self.c.execute("SELECT id,ts FROM messages WHERE sender_id=? AND cid=?", (uid, cid)).fetchone()
+            return r["id"], r["ts"], False
+
+    def messages_since(self, uid, last_id):
+        """Backlog: every message with id > last_id in rooms the user belongs to."""
+        rows = self.c.execute(
+            "SELECT m.id,m.room_id,u.username,m.body,m.ts,m.cid FROM messages m "
+            "JOIN members mb ON mb.room_id=m.room_id AND mb.user_id=? "
+            "JOIN users u ON u.id=m.sender_id WHERE m.id>? ORDER BY m.id", (uid, last_id)).fetchall()
+        return [{"type": "msg", "id": r["id"], "room": r["room_id"], "from": r["username"],
+                 "text": r["body"], "ts": r["ts"], "cid": r["cid"]} for r in rows]
