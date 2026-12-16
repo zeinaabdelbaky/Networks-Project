@@ -7,6 +7,8 @@ Runs on one machine => sender and receiver share ONE clock, so one-way latency i
 import argparse, asyncio, csv, json, os, statistics, time, uuid
 import aiohttp
 
+pingers = []   # background /api/ping tasks of simulated SSE clients
+
 
 def pct(xs, q):
     return sorted(xs)[min(len(xs) - 1, int(len(xs) * q))]
@@ -42,6 +44,15 @@ async def open_ws(s, host, tok):
 
 async def open_sse(s, host, tok):
     resp = await s.get(f"{host}/events?token={tok}&last_id=999999999")
+
+    async def keepalive():
+        # The server closes an SSE stream after 7 s without POST /api/ping, so (like the real
+        # phone page) every simulated SSE client pings every 3 s.
+        while True:
+            await asyncio.sleep(3)
+            async with s.post(f"{host}/api/ping", headers={"Authorization": "Bearer " + tok}) as r:
+                await r.read()
+    pingers.append(asyncio.create_task(keepalive()))
 
     async def send(o):
         async with s.post(f"{host}/api/send", json=o, headers={"Authorization": "Bearer " + tok}) as r:
@@ -82,7 +93,7 @@ async def main(a):
                                         "text": str(time.time())}) for snd in senders))
             await asyncio.sleep(a.interval)
         await asyncio.sleep(2)                       # drain
-        for r in readers:
+        for r in readers + pingers:
             r.cancel()
         expected = a.rounds * a.n * a.n              # every msg goes to every member incl. sender
         got = len(oneway) + len(rtt)
